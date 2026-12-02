@@ -38,6 +38,7 @@ import comfy.utils
 import folder_paths
 import torch
 
+from .fa2 import fa2_fp16_
 from .stream import stream_fp32_core
 
 logger = logging.getLogger(__name__)
@@ -288,6 +289,12 @@ class MOSSImageLoader:
                     "tooltip": "DiT residual stream precision. fp32: the stream, modulation, "
                     "norms, embedders and head run in fp32 around the block GEMMs.",
                 }),
+                "fa2_fp16": ("BOOLEAN", {
+                    "default": True,
+                    "tooltip": "RTX 50-series FlashAttention build (sm_120): the blocks' "
+                    "attention on its fp16 path, QKᵀ in two fp16 accumulators in blocks 0-39 "
+                    "and fp32 in 40-41, as anima_lora runs it. Without that build it does nothing.",
+                }),
             },
         }
 
@@ -296,9 +303,12 @@ class MOSSImageLoader:
     CATEGORY = "MOSS-Image"
 
     def load(
-        self, dit, weight_dtype, text_encoder, vae, text_device="default", int8_matmul=True, stream="bf16"
+        self, dit, weight_dtype, text_encoder, vae, text_device="default", int8_matmul=True, stream="bf16",
+        fa2_fp16=True,
     ):
         model = load_dit(dit, weight_dtype, stream)
+        if fa2_fp16:
+            fa2_fp16_(model)
 
         te_roots, te_files = _roots("text_encoder"), _moss_te_files()
         te_path = (

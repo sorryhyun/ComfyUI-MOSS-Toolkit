@@ -1,7 +1,7 @@
 [project]
 name = "comfyui-moss-toolkit"
 description = "MOSS-Image nodes: a DiT + text encoder (bf16, INT8 W8A8 or fp8) + VAE loader, an fp32 residual stream patch, a MOSS LoRA loader with INT8 bypass, image-to-image (a VAE reference patch that loads the i2i LoRA, and a vision-tower text encode), and a caption helper with the prompt each MOSS LoRA trained on."
-version = "0.15.0"
+version = "0.16.0"
 license = { file = "LICENSE" }
 # torch / numpy / pillow ship with any ComfyUI install; listed for a bare `pip install .`.
 dependencies = [
