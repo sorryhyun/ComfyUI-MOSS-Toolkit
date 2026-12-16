@@ -13,7 +13,9 @@ Without it the other nodes load and a warning is logged.
 | Node | In → out | What it does |
 |---|---|---|
 | **MOSS-Image Loader (DiT + TE + VAE)** | → MODEL, CLIP, VAE | Each part from its own source; DiT and TE can be INT8 files |
+| **MOSS-Image Text Encoder Loader** | → CLIP | The Loader's TE alone (bf16, INT8 or fp8), for workflows that load the DiT and VAE elsewhere |
 | **MOSS-Image fp32 Stream** | MODEL → MODEL | Residual stream, modulation, norms, embedders and head in fp32 around bf16 / INT8 GEMMs |
+| **MOSS-Image FA2 fp16** | MODEL → MODEL | The Loader's `fa2_fp16`, for a MODEL from another loader (Load Diffusion Model, MOSS-TARD) |
 | **MOSS-Image LoRA** | MODEL → MODEL | Either q/k/v layout; `bypass` (on by default) keeps INT8 weights intact; chains |
 | **MOSS i2i Reference** | MODEL, VAE, IMAGE → MODEL, LATENT | Loads an i2i LoRA and feeds the page as a clean VAE reference latent |
 | **MOSS i2i Text Encode (page + text)** | CLIP, IMAGE, text → CONDITIONING | Page through Qwen3.5's vision tower; colorize v2 only, hidden from the menu |
@@ -43,8 +45,11 @@ the MOSS Spectrum KSampler (Spectrum pack 2.13.1+) sets it itself. `stream = fp3
 
 `fa2_fp16` (on by default) runs the blocks' attention on anima_lora's sm_120 FlashAttention build
 (`flash_attn_f16in_func`), QKᵀ in two fp16 accumulators in blocks 0–39 and fp32 in 40–41, as the
-trainer does, whichever attention ComfyUI was launched with. Without that build it does nothing;
-masked calls (prompt weights) keep ComfyUI's attention.
+trainer does, whichever attention ComfyUI was launched with. Without that build it does nothing.
+A text-key bias (prompt weights, MOSS-TARD's engram bias) stays on FlashAttention: the blocks run
+it unbiased and add the bias to the few keys it touches from the softmax's log-sum-exp, where
+ComfyUI's flash attention refuses the mask and falls back to SDPA. The **MOSS-Image FA2 fp16**
+node puts the same patch on any loader's MODEL.
 
 ## LoRA on an INT8 DiT
 

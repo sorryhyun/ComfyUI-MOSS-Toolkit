@@ -2,6 +2,7 @@
 
 * :mod:`.loader` — ``MOSSImageLoader``: DiT + Qwen3.5 TE + VAE, each from its own source.
 * :mod:`.stream` — ``MOSSStreamFP32``: the fp32 residual stream as a MODEL patch.
+* :mod:`.fa2` — ``MOSSFA2FP16``: the Loader's ``fa2_fp16`` as a MODEL patch.
 * :mod:`.nodes` — ``MOSSLoRA``, ``MOSSi2iReference`` (i2i LoRA + the page as a VAE
   reference latent) and ``MOSSi2iTextEncode`` (vision-tower encode, colorize v2 only,
   hidden from the menu).
@@ -11,16 +12,18 @@
 
 import logging
 
-from . import loader, nodes, stream
+from . import fa2, loader, nodes, stream
 
 NODE_CLASS_MAPPINGS = {
     **loader.NODE_CLASS_MAPPINGS,
     **stream.NODE_CLASS_MAPPINGS,
+    **fa2.NODE_CLASS_MAPPINGS,
     **nodes.NODE_CLASS_MAPPINGS,
 }
 NODE_DISPLAY_NAME_MAPPINGS = {
     **loader.NODE_DISPLAY_NAME_MAPPINGS,
     **stream.NODE_DISPLAY_NAME_MAPPINGS,
+    **fa2.NODE_DISPLAY_NAME_MAPPINGS,
     **nodes.NODE_DISPLAY_NAME_MAPPINGS,
 }
 

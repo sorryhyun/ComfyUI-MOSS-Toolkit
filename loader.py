@@ -331,5 +331,34 @@ class MOSSImageLoader:
         return (model, clip, vae_out)
 
 
-NODE_CLASS_MAPPINGS = {"MOSSImageLoader": MOSSImageLoader}
-NODE_DISPLAY_NAME_MAPPINGS = {"MOSSImageLoader": "MOSS-Image Loader (DiT + TE + VAE)"}
+class MOSSImageTELoader:
+    """The Loader's text encoder alone, for a workflow that loads its DiT and VAE elsewhere
+    (a stock ``CLIPLoader`` does not read anima_lora's INT8 / fp8 TE files)."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        inputs = MOSSImageLoader.INPUT_TYPES()
+        return {
+            "required": {"text_encoder": inputs["required"]["text_encoder"]},
+            "optional": {k: inputs["optional"][k] for k in ("text_device", "int8_matmul")},
+        }
+
+    RETURN_TYPES = ("CLIP",)
+    FUNCTION = "load"
+    CATEGORY = "MOSS-Image"
+
+    def load(self, text_encoder, text_device="default", int8_matmul=True):
+        path = (
+            _roots("text_encoder").get(text_encoder)
+            or _moss_te_files().get(text_encoder)
+            or folder_paths.get_full_path_or_raise("text_encoders", text_encoder)
+        )
+        clip = load_te(path, text_device)
+        return (w8a8_encode(clip) if int8_matmul else clip,)
+
+
+NODE_CLASS_MAPPINGS = {"MOSSImageLoader": MOSSImageLoader, "MOSSImageTELoader": MOSSImageTELoader}
+NODE_DISPLAY_NAME_MAPPINGS = {
+    "MOSSImageLoader": "MOSS-Image Loader (DiT + TE + VAE)",
+    "MOSSImageTELoader": "MOSS-Image Text Encoder Loader",
+}
