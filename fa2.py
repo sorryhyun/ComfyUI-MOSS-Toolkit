@@ -4,8 +4,9 @@
 accumulation from ``FLASH_ATTN_FP16ACC_FWD`` for every call.
 
 ``s_acc`` per block follows ``S_ACC_FP32_BLOCKS`` in anima_lora: QKᵀ in two fp16 accumulators in
-blocks 0–39 of the 42-block DiT, fp32 in blocks 40 and 41, whose raw logits reach 3,500 and
-6,700. A depth outside the table, a wheel without ``s_acc`` or ``FLASH_ATTN_FP16ACC_FWD`` set
+blocks 0–24 of the 42-block DiT, fp32 in blocks 25–41, whose logits grow with depth (two fp16
+accumulators read 1.2x stock FlashAttention's error on the output in blocks 25–39 and 3.6x in
+block 41). A depth outside the table, a wheel without ``s_acc`` or ``FLASH_ATTN_FP16ACC_FWD`` set
 leave the wheel's default (fp32 QKᵀ, fp16 PV).
 
 A text-key bias (``context_attention_bias``: prompt weights, MOSS-TARD's engram bias) reaches the
@@ -52,7 +53,7 @@ WRAPPER_KEY = "moss_toolkit_fa2_bias"
 BIAS_COLS_KEY = "moss_fa2_bias_cols"
 # Blocks that keep QKᵀ on fp32 accumulation, by DiT depth (anima_lora's library/moss/model.py).
 # A depth that is not a key has not been measured.
-S_ACC_FP32_BLOCKS = {42: (40, 41)}
+S_ACC_FP32_BLOCKS = {42: tuple(range(25, 42))}
 
 
 def per_call_s_acc():

@@ -44,7 +44,7 @@ the MOSS Spectrum KSampler (Spectrum pack 2.13.1+) sets it itself. `stream = fp3
 (advanced) on the Loader is the fp32 Stream node built in.
 
 `fa2_fp16` (on by default) runs the blocks' attention on anima_lora's sm_120 FlashAttention build
-(`flash_attn_f16in_func`), QKᵀ in two fp16 accumulators in blocks 0–39 and fp32 in 40–41, as the
+(`flash_attn_f16in_func`), QKᵀ in two fp16 accumulators in blocks 0–24 and fp32 in 25–41, as the
 trainer does, whichever attention ComfyUI was launched with. Without that build it does nothing.
 A text-key bias (prompt weights, MOSS-TARD's engram bias) stays on FlashAttention: the blocks run
 it unbiased and add the bias to the few keys it touches from the softmax's log-sum-exp, where

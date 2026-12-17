@@ -292,8 +292,8 @@ class MOSSImageLoader:
                 "fa2_fp16": ("BOOLEAN", {
                     "default": True,
                     "tooltip": "RTX 50-series FlashAttention build (sm_120): the blocks' "
-                    "attention on its fp16 path, QKᵀ in two fp16 accumulators in blocks 0-39 "
-                    "and fp32 in 40-41, as anima_lora runs it. Without that build it does nothing.",
+                    "attention on its fp16 path, QKᵀ in two fp16 accumulators in blocks 0-24 "
+                    "and fp32 in 25-41, as anima_lora runs it. Without that build it does nothing.",
                 }),
             },
         }
