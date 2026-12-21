@@ -7,7 +7,10 @@ accumulation from ``FLASH_ATTN_FP16ACC_FWD`` for every call.
 blocks 0–24 of the 42-block DiT, fp32 in blocks 25–41, whose logits grow with depth (two fp16
 accumulators read 1.2x stock FlashAttention's error on the output in blocks 25–39 and 3.6x in
 block 41). A depth outside the table, a wheel without ``s_acc`` or ``FLASH_ATTN_FP16ACC_FWD`` set
-leave the wheel's default (fp32 QKᵀ, fp16 PV).
+leave the wheel's default (fp32 QKᵀ, fp16 PV). The running block's mode reaches the calls
+through hooks on the blocks and a module global (``_S_ACC``), not
+``transformer_options['block_index']``, which a compiled block would guard on and recompile
+for every block; the global is guarded by its value, so the blocks share one graph per mode.
 
 A text-key bias (``context_attention_bias``: prompt weights, MOSS-TARD's engram bias) reaches the
 blocks as an additive mask over the keys, which FlashAttention does not take. The bias touches a
@@ -66,6 +69,49 @@ def per_call_s_acc():
     )
 
 
+# The running block's ``s_acc``: None outside the block loop, -1 for the wheel's default.
+_S_ACC = None
+BLOCK_ATTR = "moss_toolkit_fa2_s_acc"
+MARK_KEY = "moss_toolkit_fa2_s_acc"
+
+
+def _enter_block(block, args, kwargs):
+    # the reference KV pass (``preprocess_refs``, ``kv_out=``) is outside the block loop
+    global _S_ACC
+    _S_ACC = getattr(block, BLOCK_ATTR) if kwargs.get("kv_out") is None else None
+
+
+def _leave_block(block, args, output):
+    global _S_ACC
+    _S_ACC = None
+
+
+def mark_blocks(dit, table):
+    """Writes each block's ``s_acc`` on it (-1 where ``table`` is None) and, once per block, the
+    hooks that make it the running one during the block's forward. They stay on the DiT, which
+    the MODEL's clones share; without this override nothing reads what the hooks set."""
+    if getattr(dit, BLOCK_ATTR, False) == (table,):
+        return
+    for i, block in enumerate(dit.layers):
+        hooked = hasattr(block, BLOCK_ATTR)
+        setattr(block, BLOCK_ATTR, -1 if table is None else table[i])
+        if not hooked:
+            block.register_forward_pre_hook(_enter_block, with_kwargs=True)
+            block.register_forward_hook(_leave_block, always_call=True)
+    setattr(dit, BLOCK_ATTR, (table,))
+
+
+def mark_wrapper(table):
+    """``DIFFUSION_MODEL`` wrapper that marks the DiT it runs on: a compiled MODEL can run a
+    non-dynamic delegate, which is another DiT than the one this patch saw."""
+
+    def wrapper(executor, *args, **kwargs):
+        mark_blocks(executor.class_obj, table)
+        return executor(*args, **kwargs)
+
+    return wrapper
+
+
 def s_acc_table(num_layers):
     """Per block, its ``s_acc``; ``None`` for the wheel's default."""
     if not per_call_s_acc() or num_layers not in S_ACC_FP32_BLOCKS:
@@ -117,6 +163,8 @@ def fa2_fp16_(model):
         logger.warning("MOSS FA2 fp16: not a MOSS-Image DiT, leaving this model as it is.")
         return False
     table = s_acc_table(len(dit.layers))
+    model.remove_wrappers_with_key(comfy.patcher_extension.WrappersMP.DIFFUSION_MODEL, MARK_KEY)
+    model.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.DIFFUSION_MODEL, MARK_KEY, mark_wrapper(table))
     options = dict(model.model_options.get("transformer_options", {}))
     previous = options.get(OVERRIDE_KEY)
 
@@ -125,21 +173,20 @@ def fa2_fp16_(model):
         mask = kwargs.get("mask")
         if len(args) == 4 and not kwargs.get("skip_reshape") and not kwargs.get("skip_output_reshape"):
             t_options = kwargs.get("transformer_options") or {}
-            block = t_options.get("block_index")
+            s_acc = _S_ACC
             cols = t_options.get(BIAS_COLS_KEY)
             q, k, v, heads = args
-            if block is not None and (mask is None or (cols is not None and forward_f16in is not None
+            if s_acc is not None and (mask is None or (cols is not None and forward_f16in is not None
                                                        and mask.shape[-1] == k.shape[1])):
                 b, d = q.shape[0], q.shape[-1] // heads
                 q, k, v = (t.view(b, -1, heads, d) for t in (q, k, v))
                 if flash_attn_f16in_takes(q, k, v):
-                    s_acc = table[block] if table is not None and block < len(table) else None
                     if mask is None:
-                        extra = {} if s_acc is None else {"s_acc": s_acc}
+                        extra = {} if s_acc < 0 else {"s_acc": s_acc}
                         out = flash_attn_f16in_func(q, k, v, softmax_scale=kwargs.get("scale"), **extra)
                     else:
                         scale = kwargs.get("scale") or d ** -0.5
-                        out = biased_attention(q, k, v, mask, cols, scale, -1 if s_acc is None else s_acc)
+                        out = biased_attention(q, k, v, mask, cols, scale, s_acc)
                     return out.flatten(2).to(args[2].dtype)
         if previous is not None:
             return previous(func, *args, **kwargs)
