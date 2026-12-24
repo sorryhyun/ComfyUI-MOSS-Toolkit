@@ -40,6 +40,7 @@ import re
 
 import comfy.lora
 import comfy.lora_convert
+import comfy.model_management
 import comfy.ops
 import comfy.patcher_extension
 import comfy.quant_ops
@@ -304,7 +305,8 @@ class Deltas:
 
 class DownRows:
     """Every LoRA on one linear as an INT8 GEMM of their ``down`` rows, with the strength
-    folded into ``up``. Built on the first forward after inject, dropped at eject."""
+    folded into ``up``. Built at inject, outside a compiled block's trace, which cannot hold
+    the quantization; dropped at eject."""
 
     def __init__(self, module, parts):
         self.module = module
@@ -331,7 +333,6 @@ class DownRows:
         )
 
     def _build(self, device):
-        dtype = self.module.weight.params.orig_dtype
         downs, self.ups = [], []
         at = 0
         for rows, adapter in self.parts:
@@ -341,7 +342,7 @@ class DownRows:
                 float(alpha) / rank if alpha is not None else 1.0
             )
             downs.append(down.to(device).float())
-            self.ups.append((rows, at, at + rank, up.to(device, dtype) * scale))
+            self.ups.append((rows, at, at + rank, up.to(device).float() * scale))
             at += rank
         self.down = self.module.weight.requantize_from_float(
             torch.cat(downs), scale="recalculate", stochastic_rounding=0
@@ -365,7 +366,8 @@ class DownRows:
             )
         latent = latent.to(out.dtype)
         for rows, start, stop, up in self.ups:
-            delta = torch.nn.functional.linear(latent[..., start:stop], up)
+            # the blocks' dtype, not the weight's: an INT8 file is labelled bf16 under fp16 blocks
+            delta = torch.nn.functional.linear(latent[..., start:stop], up.to(out.dtype))
             if rows is None:
                 out += delta
             else:
@@ -380,6 +382,7 @@ class DownRows:
         self.original_forward = self.module.forward
         self.module.forward = self.forward
         self.module.moss_lora_rows = self
+        self._build(comfy.model_management.get_torch_device())
 
     def eject(self):
         self.module.forward = self.original_forward
